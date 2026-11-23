@@ -3,4 +3,5 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY server.js graphql.js ./
+COPY frontend ./frontend
 EXPOSE 4000 4001

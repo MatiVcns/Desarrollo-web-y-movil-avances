@@ -6,6 +6,7 @@ conserva una ejecución local sencilla para desarrollo y pruebas.
 from __future__ import annotations
 
 import os
+import logging
 import re
 import hmac
 import uuid
@@ -14,7 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from bson import ObjectId
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 import httpx
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
@@ -41,6 +42,7 @@ DB_NAME = os.getenv("MONGODB_DB", "bd_weirdstyle")
 SERVICE_NAME = os.getenv("SERVICE_NAME", "all").strip().lower()
 DB: AsyncIOMotorDatabase | None = None
 mongo_client: AsyncIOMotorClient | None = None
+trace_log = logging.getLogger("uvicorn.error")
 
 
 def now():
@@ -179,6 +181,23 @@ async def readiness():
     return {"status": "ready"}
 
 
+def trace_request_id(request: Request) -> str:
+    value = request.headers.get("X-Request-ID", "")
+    return value if re.fullmatch(r"[0-9a-f-]{36}", value) else "unavailable"
+
+
+@app.middleware("http")
+async def log_auth_decision(request: Request, call_next):
+    response = await call_next(request)
+    if request.method == "POST" and request.url.path == "/internal/auth/validate":
+        trace_log.info("[auth] request_id=%s decision=%s status=%s", trace_request_id(request),
+                       "allow" if response.status_code == 204 else "deny", response.status_code)
+    if request.method == "POST" and request.url.path == "/pedidos" and response.status_code in {401, 403}:
+        trace_log.info("[orders] request_id=%s decision=deny status=%s", trace_request_id(request),
+                       response.status_code)
+    return response
+
+
 # ---- Clientes y autenticación (se mantienen /clientes/registro, /login y /yo) ----
 @app.post("/auth/register", response_model=ClientePublico, status_code=201, tags=["auth"])
 async def registrar(datos: RegistroCliente, database=Depends(require_db)):
@@ -201,6 +220,11 @@ async def login(datos: LoginCliente, database=Depends(require_db)):
     # Usa exactamente el generador JWT existente para mantener compatibilidad.
     from clientes import emitir_token
     return emitir_token(cliente)
+
+
+@app.post("/internal/auth/validate", status_code=204, include_in_schema=False)
+async def validar_sesion(_cliente=Depends(cliente_autenticado)):
+    return Response(status_code=204)
 
 
 @app.get("/auth/me", response_model=ClientePublico, tags=["auth"])
@@ -375,7 +399,9 @@ class PedidoIn(BaseModel):
 
 
 @app.post("/pedidos", status_code=201, tags=["orders"])
-async def crear_pedido(datos: PedidoIn, user=Depends(cliente_autenticado), database=Depends(require_db)):
+async def crear_pedido(datos: PedidoIn, request: Request, user=Depends(cliente_autenticado), database=Depends(require_db)):
+    request_id = trace_request_id(request)
+    trace_log.info("[orders] request_id=%s jwt=verified decision=allow", request_id)
     existente = await database.pedidos.find_one({"idempotency_key": datos.idempotency_key, "cliente_id": str(user["_id"])})
     if existente:
         return pedido_publico(existente)
@@ -386,6 +412,8 @@ async def crear_pedido(datos: PedidoIn, user=Depends(cliente_autenticado), datab
                   "creado_en": now(), "actualizado_en": now()}
         result = await database.pedidos.insert_one(pedido)
         pedido["_id"] = result.inserted_id
+        trace_log.info("[persistence] request_id=%s collection=pedidos operation=insert_one order_id=%s",
+                       request_id, result.inserted_id)
         return pedido_publico(pedido)
     except Exception as exc:
         await release_inventory(database, [{"producto_id": item["producto_id"], "cantidad": item["cantidad"]}
@@ -567,7 +595,7 @@ app.include_router(clientes_router)
 
 
 SERVICE_PREFIXES = {
-    "clients": ("/auth", "/clientes", "/admin"),
+    "clients": ("/auth", "/clientes", "/admin", "/internal/auth"),
     "inventory": ("/productos", "/internal/inventory"),
     "orders": ("/pedidos", "/internal/orders"),
     "payments": ("/pagos", "/internal/payments"),

@@ -13,7 +13,7 @@ docker compose ps
 docker compose exec inventory python seed_demo.py
 ```
 
-El API Gateway escucha en `http://127.0.0.1:4000`. Los servicios privados, GraphQL y MongoDB usan la red de Compose. Para detenerlos y conservar los datos: `docker compose stop`.
+Abre el frontend en `http://127.0.0.1:4000/`. El API Gateway sirve la tienda desde el mismo puerto. Para probar y grabar el recorrido de creación de un pedido, consulta [Video de seguimiento](docs/video-seguimiento.md). Los servicios privados, GraphQL y MongoDB usan la red de Compose. Para detenerlos y conservar los datos: `docker compose stop`.
 
 ### Administrador local de secretos
 

@@ -19,13 +19,14 @@ let cantidadCarrito = 0;
 let clienteToken = null; // Se mantiene en memoria para no persistir JWT en localStorage.
 const carritoItems = new Map();
 let productoActualId = null;
-const gatewayBase = window.WEIRD_STYLE_GATEWAY || "http://127.0.0.1:4000";
+const gatewayBase = window.WEIRD_STYLE_GATEWAY ?? (location.port === "4000" ? "" : "http://127.0.0.1:4000");
 
 async function solicitarApi(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
     try {
         return await fetch(`${gatewayBase}/api${path}`, { ...options, headers });
-    } catch (_) {
+    } catch (error) {
+        if (!gatewayBase || (options.method && options.method !== "GET")) throw error;
         return fetch(`http://127.0.0.1:8000${path}`, { ...options, headers });
     }
 }
@@ -765,7 +766,7 @@ async function probarConexionBackend() {
             productosBackend = resultadoGraphQL.data.getProductos;
         } catch (errorGraphQL) {
             // Compatibilidad con el modo de desarrollo en que solo se inicia FastAPI.
-            const respuesta = await fetch(`${gateway}/api/productos`).catch(() => fetch("http://127.0.0.1:8000/productos"));
+            const respuesta = await solicitarApi("/productos");
             if (!respuesta.ok) throw new Error(`Error HTTP: ${respuesta.status}`);
             productosBackend = await respuesta.json();
         }

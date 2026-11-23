@@ -1,5 +1,7 @@
 // API Gateway público: única entrada del navegador a REST y GraphQL.
 const express = require('express');
+const { randomUUID } = require('node:crypto');
+const path = require('node:path');
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '50kb' }));
@@ -28,6 +30,7 @@ app.use((req, res, next) => {
   if (origin && allowedOrigins.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key, X-Request-ID');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Request-ID');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
@@ -41,12 +44,34 @@ app.all(/^\/api\/(.*)$/, async (req, res) => {
     ['pedidos'].includes(segment) ? 'orders' :
     ['pagos'].includes(segment) ? 'payments' : null;
   if (!targetName || !['GET', 'POST', 'PUT', 'DELETE'].includes(req.method)) return res.status(404).json({ detail: 'Ruta no disponible' });
+  const requestId = randomUUID();
+  res.setHeader('X-Request-ID', requestId);
+  const trace = targetName === 'orders' && route === 'pedidos' && req.method === 'POST';
+  const authHeaders = req.headers.authorization ? { Authorization: req.headers.authorization } : {};
   try {
+    if (trace) {
+      console.log(`[gateway] request_id=${requestId} auth=check service=clients`);
+      const validation = await fetch(`${serviceUrls.clients}/internal/auth/validate`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'X-Request-ID': requestId },
+        redirect: 'error',
+        signal: AbortSignal.timeout(3000)
+      });
+      console.log(`[gateway] request_id=${requestId} auth_status=${validation.status}`);
+      if (validation.status === 401 || validation.status === 403) {
+        const challenge = validation.headers.get('www-authenticate');
+        if (challenge) res.setHeader('WWW-Authenticate', challenge);
+        return res.status(validation.status).json({ detail: 'Autenticación no autorizada' });
+      }
+      if (validation.status !== 204) return res.status(503).json({ detail: 'Servicio de autenticación no disponible' });
+      console.log(`[gateway] request_id=${requestId} route=orders method=POST`);
+    }
     const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     const upstream = await fetch(`${serviceUrls[targetName]}/${route}${query}`, {
       method: req.method,
       headers: {
-        ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+        ...authHeaders,
+        'X-Request-ID': requestId,
         ...(req.headers['idempotency-key'] ? { 'Idempotency-Key': req.headers['idempotency-key'] } : {}),
         ...(req.headers['x-webhook-secret'] ? { 'X-Webhook-Secret': req.headers['x-webhook-secret'] } : {}),
         ...(req.headers['content-type'] ? { 'Content-Type': req.headers['content-type'] } : {})
@@ -54,6 +79,7 @@ app.all(/^\/api\/(.*)$/, async (req, res) => {
       ...(['POST', 'PUT'].includes(req.method) ? { body: JSON.stringify(req.body || {}) } : {}),
       signal: AbortSignal.timeout(6000)
     });
+    if (trace) console.log(`[gateway] request_id=${requestId} orders_status=${upstream.status}`);
     res.status(upstream.status);
     if (upstream.status === 204) return res.end();
     res.type('application/json').send(await upstream.text());
@@ -80,5 +106,6 @@ app.post('/graphql', async (req, res) => {
 });
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'api-gateway' }));
+app.use(express.static(path.join(__dirname, 'frontend')));
 const port = Number(process.env.PORT || 4000);
 app.listen(port, '0.0.0.0', () => console.log(`API Gateway escuchando en 0.0.0.0:${port}`));
