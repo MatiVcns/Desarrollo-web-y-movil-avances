@@ -78,7 +78,7 @@ async function main() {
       product = (await received.json()).data.getProductos.find(item => item.activo && item.stock >= 2);
       assert.ok(product);
       const card = page.locator('.producto').filter({ hasText: product.nombre });
-      await card.getByRole('button', { name: 'Agregar al carrito' }).waitFor();
+      await card.locator(`button[data-producto-id="${product.id}"]`).waitFor();
       assert.equal(await card.locator('.precio').textContent(), '$' + product.precio.toLocaleString('es-CL'));
       await page.locator('.titulo-seccion').first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${folder}/P01-catalogo.png` });
@@ -169,11 +169,14 @@ async function main() {
       await page.screenshot({ path: `${folder}/P05-recuperacion.png` });
       return { pedido: order.id, error: code, estadoTrasRecuperar: 'pagado' };
     });
-    await check('P06', 'Al cerrar sesión, la pantalla rechaza una nueva consulta del historial.', async () => {
+    await check('P06', 'Al cerrar sesión, el historial se oculta y el servidor rechaza una consulta sin sesión.', async () => {
       await page.locator('#boton-logout').click();
+      assert.equal(await page.locator('#lista-pedidos li').count(), 0, 'El cierre de sesión debe vaciar el historial');
       await page.locator('#boton-historial').click();
       await page.locator('#estado-pedido').filter({ hasText: 'Inicia sesión para consultar tu historial' }).waitFor();
-      return { bloqueoEnPantalla: true };
+      const denied = await context.request.get('/api/pedidos/mios');
+      assert.equal(denied.status(), 401);
+      return { bloqueoEnPantalla: true, filasVisibles: 0, http: 401 };
     });
   } finally {
     await writeFile(`${folder}/registro.json`, JSON.stringify(run, null, 2));

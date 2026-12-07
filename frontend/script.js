@@ -812,6 +812,8 @@ document.getElementById("boton-login")?.addEventListener("click", async () => {
         const perfilResponse = await solicitarApi("/auth/me", { headers: { Authorization: `Bearer ${clienteToken}` } });
         const perfil = await perfilResponse.json();
         if (!perfilResponse.ok) throw new Error(perfil.detail || "No se pudo cargar el perfil");
+        document.getElementById("lista-pedidos").replaceChildren();
+        document.getElementById("estado-pedido").textContent = "";
         estadoCuenta.textContent = `Sesión iniciada: ${perfil.nombre} (${perfil.rol}).`;
         botonLogout.hidden = false;
     } catch (error) { estadoCuenta.textContent = error.message; }
@@ -819,6 +821,8 @@ document.getElementById("boton-login")?.addEventListener("click", async () => {
 
 botonLogout?.addEventListener("click", () => {
     clienteToken = null;
+    document.getElementById("lista-pedidos").replaceChildren();
+    document.getElementById("estado-pedido").textContent = "";
     botonLogout.hidden = true;
     estadoCuenta.textContent = "Sesión cerrada.";
 });
@@ -847,10 +851,12 @@ document.getElementById("boton-finalizar-pedido")?.addEventListener("click", asy
 
 document.getElementById("boton-historial")?.addEventListener("click", async () => {
     const lista = document.getElementById("lista-pedidos");
-    if (!clienteToken) { document.getElementById("estado-pedido").textContent = "Inicia sesión para consultar tu historial."; return; }
+    const token = clienteToken;
+    if (!token) { document.getElementById("estado-pedido").textContent = "Inicia sesión para consultar tu historial."; return; }
     try {
-        const response = await fetch(`${gatewayBase}/graphql`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${clienteToken}` }, body: JSON.stringify({ query: "query { misPedidos { id estado total creado_en } }" }) });
+        const response = await fetch(`${gatewayBase}/graphql`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ query: "query { misPedidos { id estado total creado_en } }" }) });
         const result = await response.json();
+        if (clienteToken !== token) return;
         if (!response.ok || result.errors) throw new Error(result.errors?.[0]?.message || "No se pudo consultar el historial");
         lista.replaceChildren(...result.data.misPedidos.map(pedido => {
             const li = document.createElement("li");
@@ -871,7 +877,9 @@ document.getElementById("boton-historial")?.addEventListener("click", async () =
             li.append(detalle, botonResumen);
             return li;
         }));
-    } catch (error) { document.getElementById("estado-pedido").textContent = error.message; }
+    } catch (error) {
+        if (clienteToken === token) document.getElementById("estado-pedido").textContent = error.message;
+    }
 });
 
 actualizarCarrito();
