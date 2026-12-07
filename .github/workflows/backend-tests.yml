@@ -28,3 +28,30 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start services with isolated credentials
+        run: |
+          python3 scripts/gestionar_secretos.py
+          docker compose up --detach --build --wait --wait-timeout 120
+          docker compose ps
+          for service in clients inventory orders payments; do
+            docker compose exec -T "$service" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5)"
+          done
+          docker compose exec -T inventory python seed_demo.py
+      - name: Validate purchase flow and persistence
+        run: node scripts/probar-seguimiento.mjs --verify-restart
+      - name: Show service status and request traces
+        if: always()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color gateway clients orders inventory | grep -E 'request_id=' || true
+      - name: Remove disposable CI environment
+        if: always()
+        run: docker compose down --volumes

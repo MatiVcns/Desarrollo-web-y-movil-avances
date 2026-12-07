@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const base = process.env.WEIRD_STYLE_GATEWAY || 'http://127.0.0.1:4000';
 const suffix = randomUUID();
@@ -7,10 +9,11 @@ const email = `seguimiento-${suffix}@example.com`;
 const password = randomUUID();
 const orderKey = `video-${suffix}`;
 
-async function check(path, expected, { method = 'GET', token, body } = {}) {
+async function check(path, expected, { method = 'GET', token, body, headers = {} } = {}) {
   const response = await fetch(new URL(path, base), {
     method,
     headers: {
+      ...headers,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(body ? { 'Content-Type': 'application/json' } : {})
     },
@@ -54,3 +57,41 @@ const history = await (await check('/api/pedidos/mios', 200, { token })).json();
 assert.equal(history.length, 1, 'La cuenta de prueba debe tener un solo pedido');
 assert.equal(history[0].id, order.id);
 console.log(`order_id=${order.id} estado=${order.estado}`);
+
+if (process.argv.includes('--verify-restart')) {
+  const secret = readFileSync(new URL('../.secrets/payment_webhook_secret', import.meta.url), 'utf8').trim();
+  const detail = `/api/pedidos/${order.id}`;
+  const productPath = `/api/productos/${product.id}`;
+  assert.equal(order.total, product.precio);
+  assert.equal((await (await check(productPath, 200)).json()).stock, product.stock - 1);
+  await check(detail, 200, { token });
+  const secondBody = { ...body, idempotency_key: `cancel-${suffix}` };
+  const second = await (await check('/api/pedidos', 201, { method: 'POST', token, body: secondBody })).json();
+  const pay = id => check(`/api/pagos/pedidos/${id}`, id === order.id ? 201 : 409, {
+    method: 'POST', token, headers: { 'Idempotency-Key': `pay-${suffix}` }
+  });
+  const { id: paymentId } = await (await pay(order.id)).json();
+  assert.equal((await (await pay(order.id)).json()).id, paymentId);
+  await pay(second.id);
+  await check(`/api/pedidos/${second.id}/cancelar`, 200, { method: 'POST', token });
+  assert.equal((await (await check(productPath, 200)).json()).stock, product.stock - 1);
+  const webhook = {
+    method: 'POST',
+    headers: { 'X-Webhook-Secret': secret },
+    body: { event_id: `event-${suffix}`, payment_id: paymentId, status: 'approved' }
+  };
+  const webhookPath = '/api/pagos/webhook/sandbox';
+  assert.equal((await (await check(webhookPath, 200, webhook)).json()).status, 'processed');
+  assert.equal((await (await check(webhookPath, 200, webhook)).json()).status, 'duplicate_ignored');
+  const graphql = await (await check('/graphql', 200, {
+    method: 'POST', token, body: { query: '{ getProductos(limit: 2) { id } misPedidos { id estado } }' }
+  })).json();
+  assert.ok(graphql.data.getProductos.length);
+  assert.ok(graphql.data.misPedidos.some(item => item.id === order.id && item.estado === 'pagado'));
+
+  execFileSync('docker', ['compose', 'stop'], { stdio: 'inherit' });
+  execFileSync('docker', ['compose', 'up', '-d', '--wait', '--wait-timeout', '120'], { stdio: 'inherit' });
+  assert.equal((await (await check(detail, 200, { token })).json()).estado, 'pagado');
+  assert.equal((await (await check(productPath, 200)).json()).stock, product.stock - 1);
+  console.log('Persistencia verificada: pedido pagado y stock después del reinicio.');
+}

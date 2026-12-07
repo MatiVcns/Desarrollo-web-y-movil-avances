@@ -11,6 +11,7 @@ import re
 import hmac
 import uuid
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -43,6 +44,7 @@ SERVICE_NAME = os.getenv("SERVICE_NAME", "all").strip().lower()
 DB: AsyncIOMotorDatabase | None = None
 mongo_client: AsyncIOMotorClient | None = None
 trace_log = logging.getLogger("uvicorn.error")
+current_request_id = ContextVar("current_request_id", default="")
 
 
 def now():
@@ -105,9 +107,14 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_headers_and_request_id(request: Request, call_next):
-    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    incoming_id = request.headers.get("X-Request-ID", "")
+    request_id = incoming_id if re.fullmatch(r"[0-9a-f-]{36}", incoming_id) else str(uuid.uuid4())
     request.state.request_id = request_id
-    response = await call_next(request)
+    context_token = current_request_id.set(request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        current_request_id.reset(context_token)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -141,8 +148,10 @@ async def internal_request(service_url: str, path: str, *, method: str = "GET", 
         raise HTTPException(503, f"Credencial interna no configurada: {secret_name}")
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.request(method, f"{service_url.rstrip('/')}{path}",
-                                            headers={"X-Service-Token": token}, json=body)
+            headers = {"X-Service-Token": token}
+            if request_id := current_request_id.get():
+                headers["X-Request-ID"] = request_id
+            response = await client.request(method, f"{service_url.rstrip('/')}{path}", headers=headers, json=body)
     except httpx.HTTPError:
         raise HTTPException(503, "Servicio interno temporalmente no disponible")
     try:
@@ -182,8 +191,7 @@ async def readiness():
 
 
 def trace_request_id(request: Request) -> str:
-    value = request.headers.get("X-Request-ID", "")
-    return value if re.fullmatch(r"[0-9a-f-]{36}", value) else "unavailable"
+    return request.state.request_id
 
 
 @app.middleware("http")
@@ -195,6 +203,9 @@ async def log_auth_decision(request: Request, call_next):
     if request.method == "POST" and request.url.path == "/pedidos" and response.status_code in {401, 403}:
         trace_log.info("[orders] request_id=%s decision=deny status=%s", trace_request_id(request),
                        response.status_code)
+    if request.method == "POST" and request.url.path in {"/internal/inventory/reserve", "/internal/inventory/release"}:
+        trace_log.info("[inventory] request_id=%s operation=%s status=%s", trace_request_id(request),
+                       request.url.path.rsplit("/", 1)[1], response.status_code)
     return response
 
 
