@@ -119,7 +119,20 @@ input {
     cursor: pointer;
 
     font-size: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    text-decoration: none;
 }
+
+[hidden] { display: none !important; }
+.carrito:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+#cuenta, #compra { min-height: 55vh; }
+#cuenta h1, #compra h1 { margin-bottom: 12px; }
+#detalle-carrito, #lista-pedidos { padding-left: 20px; }
+#detalle-carrito li, #lista-pedidos li { margin-block: 8px; overflow-wrap: anywhere; }
 
 
 /* =========================

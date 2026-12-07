@@ -25,7 +25,6 @@
         <nav class="menu">
             <a href="#inicio">Inicio</a>
             <a href="#productos">Productos</a>
-            <a href="#cuenta">Mi cuenta</a>
             <a href="#nosotros">Nosotros</a>
         </nav>
 
@@ -38,14 +37,21 @@
                 aria-label="Buscar productos"
             >
 
-            <button
+            <a class="carrito" href="#cuenta" aria-label="Mi cuenta" title="Mi cuenta">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                    <circle cx="12" cy="8" r="3.5"/>
+                    <path d="M5 21v-2a7 7 0 0 1 14 0v2"/>
+                </svg>
+            </a>
+            <a
                 id="boton-carrito"
                 class="carrito"
+                href="#compra"
                 aria-label="Carrito"
             >
                 🛒
                 <span id="contador-carrito">0</span>
-            </button>
+            </a>
 
         </div>
 
@@ -63,6 +69,7 @@
              HERO
         ========================== -->
 
+        <div id="vista-tienda">
         <section class="hero" id="inicio">
 
             <div class="hero-contenido">
@@ -93,10 +100,10 @@
         </section>
 
 
-        <section class="cuenta-panel" id="cuenta" aria-labelledby="titulo-cuenta">
+        </div>
+        <section class="cuenta-panel" id="cuenta" aria-labelledby="titulo-cuenta" hidden>
             <div class="cuenta-card">
-                <p class="hero-subtitulo">MI CUENTA</p>
-                <h2 id="titulo-cuenta">Identifícate para comprar</h2>
+                <h1 id="titulo-cuenta" tabindex="-1">Mi cuenta</h1>
                 <form id="form-cuenta" class="cuenta-form">
                     <label for="cuenta-nombre">Nombre (solo para registrarte)</label>
                     <input id="cuenta-nombre" autocomplete="name" minlength="2" maxlength="100" placeholder="Nombre completo">
@@ -113,19 +120,39 @@
                 <p id="estado-cuenta" role="status" aria-live="polite">Puedes explorar el catálogo sin iniciar sesión.</p>
             </div>
             <div class="cuenta-card">
-                <p class="hero-subtitulo">PEDIDO</p>
-                <h2>Finalizar compra</h2>
-                <label for="direccion-entrega">Dirección de entrega</label>
-                <input id="direccion-entrega" maxlength="250" placeholder="Calle y número, comuna">
-                <p>Productos en el carrito: <strong id="resumen-carrito">0</strong></p>
-                <button type="button" id="boton-finalizar-pedido">Crear pedido</button>
-                <p id="estado-pedido" role="status" aria-live="polite"></p>
-                <h3>Mis pedidos</h3>
+                <h2>Mis pedidos</h2>
                 <button type="button" id="boton-historial">Consultar historial</button>
+                <p id="estado-historial" role="status"></p>
                 <ul id="lista-pedidos"></ul>
             </div>
         </section>
+        <section class="cuenta-panel" id="compra" aria-labelledby="titulo-compra" hidden>
+            <div class="cuenta-card">
+                <h1 id="titulo-compra" tabindex="-1">Tu carrito</h1>
+                <p>Productos en el carrito: <strong id="resumen-carrito">0</strong></p>
+                <ul id="detalle-carrito"></ul>
+                <a href="#productos">Seguir comprando</a>
+            </div>
+            <div class="cuenta-card">
+                <h2>Finalizar compra</h2>
+                <div class="cuenta-form">
+                    <label for="direccion-entrega">Calle o avenida</label>
+                    <input id="direccion-entrega" autocomplete="address-line1" maxlength="190" placeholder="Ej. Avenida Libertador" required>
+                    <label for="numero-domicilio">Número de casa o edificio</label>
+                    <input id="numero-domicilio" maxlength="20" placeholder="Ej. 123 o 123-B" required>
+                    <label for="departamento-entrega">Departamento (opcional)</label>
+                    <input id="departamento-entrega" autocomplete="address-line2" maxlength="25" placeholder="Ej. 402">
+                </div>
+                <p>Correo de la cuenta: <span id="correo-seguimiento">Inicia sesión para asociar tu pedido.</span></p>
+                <a id="iniciar-desde-compra" href="#cuenta">Ir a Mi cuenta</a>
+                <p>Medio de pago: sandbox de prueba</p>
+                <p>Consulta el estado en <a href="#cuenta">Mis pedidos</a>.</p>
+                <button type="button" id="boton-finalizar-pedido">Crear pedido de prueba</button>
+                <p id="estado-pedido" role="status" aria-live="polite"></p>
+            </div>
+        </section>
 
+        <div id="vista-catalogo">
         <!-- =========================
              PRODUCTOS
         ========================== -->
@@ -422,6 +449,7 @@
 
         </section>
 
+        </div>
     </main>
 
 

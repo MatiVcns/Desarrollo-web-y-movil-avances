@@ -36,6 +36,20 @@ function actualizarCarrito() {
     if (contadorCarrito) contadorCarrito.textContent = cantidadCarrito;
     const resumen = document.getElementById("resumen-carrito");
     if (resumen) resumen.textContent = cantidadCarrito;
+    const detalle = document.getElementById("detalle-carrito");
+    detalle.replaceChildren(...[...carritoItems.entries()].map(([clave, linea]) => {
+        const item = document.createElement("li");
+        const quitar = document.createElement("button");
+        quitar.type = "button";
+        quitar.textContent = "Quitar";
+        quitar.setAttribute("aria-label", `Quitar ${linea.nombre}, talla ${linea.talla}`);
+        quitar.addEventListener("click", () => {
+            carritoItems.delete(clave);
+            actualizarCarrito();
+        });
+        item.append(`${linea.nombre} · talla ${linea.talla} · ${linea.cantidad} `, quitar);
+        return item;
+    }));
 }
 
 function agregarLineaCarrito(productoId, nombre, cantidad = 1, talla = "M") {
@@ -791,6 +805,29 @@ const campoCuentaEmail = document.getElementById("cuenta-email");
 const campoCuentaPassword = document.getElementById("cuenta-password");
 const estadoCuenta = document.getElementById("estado-cuenta");
 const botonLogout = document.getElementById("boton-logout");
+const correoSeguimiento = document.getElementById("correo-seguimiento");
+const estadoHistorial = document.getElementById("estado-historial");
+const enlaceCuenta = document.getElementById("iniciar-desde-compra");
+
+function mostrarVista(moverFoco) {
+    const destino = location.hash;
+    const cuenta = destino === "#cuenta";
+    const compra = destino === "#compra";
+    document.getElementById("cuenta").hidden = !cuenta;
+    document.getElementById("compra").hidden = !compra;
+    document.getElementById("vista-tienda").hidden = cuenta || compra;
+    document.getElementById("vista-catalogo").hidden = cuenta || compra;
+    buscador.hidden = cuenta || compra;
+    if (cuenta || compra) {
+        if (moverFoco) document.getElementById(cuenta ? "titulo-cuenta" : "titulo-compra").focus({ preventScroll: true });
+        window.scrollTo(0, 0);
+    } else if (moverFoco) {
+        document.getElementById(destino.slice(1))?.scrollIntoView();
+    }
+}
+
+window.addEventListener("hashchange", () => mostrarVista(true));
+mostrarVista(Boolean(location.hash));
 document.getElementById("form-cuenta")?.addEventListener("submit", evento => evento.preventDefault());
 
 document.getElementById("boton-registro")?.addEventListener("click", async () => {
@@ -808,11 +845,15 @@ document.getElementById("boton-login")?.addEventListener("click", async () => {
         const response = await solicitarApi("/auth/login", { method: "POST", body: JSON.stringify({ email: campoCuentaEmail.value, password: campoCuentaPassword.value }) });
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || "No se pudo iniciar sesión");
-        clienteToken = data.access_token;
-        const perfilResponse = await solicitarApi("/auth/me", { headers: { Authorization: `Bearer ${clienteToken}` } });
+        const perfilResponse = await solicitarApi("/auth/me", { headers: { Authorization: `Bearer ${data.access_token}` } });
         const perfil = await perfilResponse.json();
         if (!perfilResponse.ok) throw new Error(perfil.detail || "No se pudo cargar el perfil");
+        clienteToken = data.access_token;
+        correoSeguimiento.textContent = perfil.email;
+        enlaceCuenta.hidden = true;
+        campoCuentaPassword.value = "";
         document.getElementById("lista-pedidos").replaceChildren();
+        estadoHistorial.textContent = "";
         document.getElementById("estado-pedido").textContent = "";
         estadoCuenta.textContent = `Sesión iniciada: ${perfil.nombre} (${perfil.rol}).`;
         botonLogout.hidden = false;
@@ -821,38 +862,68 @@ document.getElementById("boton-login")?.addEventListener("click", async () => {
 
 botonLogout?.addEventListener("click", () => {
     clienteToken = null;
+    correoSeguimiento.textContent = "Inicia sesión para asociar tu pedido.";
+    enlaceCuenta.hidden = false;
     document.getElementById("lista-pedidos").replaceChildren();
+    estadoHistorial.textContent = "";
     document.getElementById("estado-pedido").textContent = "";
     botonLogout.hidden = true;
     estadoCuenta.textContent = "Sesión cerrada.";
 });
 
-document.getElementById("boton-finalizar-pedido")?.addEventListener("click", async () => {
+document.getElementById("boton-finalizar-pedido")?.addEventListener("click", async (event) => {
+    const boton = event.currentTarget;
     const estadoPedido = document.getElementById("estado-pedido");
     if (!clienteToken) { estadoPedido.textContent = "Inicia sesión para crear el pedido."; return; }
     if (!carritoItems.size) { estadoPedido.textContent = "Agrega al menos un producto al carrito."; return; }
-    const direccion = document.getElementById("direccion-entrega").value.trim();
-    if (direccion.length < 5) { estadoPedido.textContent = "Ingresa una dirección de entrega válida."; return; }
+    const campoCalle = document.getElementById("direccion-entrega");
+    const campoNumero = document.getElementById("numero-domicilio");
+    const calle = campoCalle.value.trim();
+    const numero = campoNumero.value.trim();
+    const departamento = document.getElementById("departamento-entrega").value.trim();
+    if (!calle) {
+        estadoPedido.textContent = "Ingresa la calle o avenida de entrega.";
+        campoCalle.focus();
+        return;
+    }
+    if (!/\d/.test(numero)) {
+        estadoPedido.textContent = "Ingresa el número de casa o edificio.";
+        campoNumero.focus();
+        return;
+    }
+    const direccion = departamento ? `${calle} ${numero}, depto. ${departamento}` : `${calle} ${numero}`;
+    if (direccion.length < 5) {
+        estadoPedido.textContent = "Ingresa una dirección de entrega válida.";
+        campoCalle.focus();
+        return;
+    }
+    boton.disabled = true;
+    const token = clienteToken;
     try {
         const pedidoResponse = await solicitarApi("/pedidos", {
-            method: "POST", headers: { Authorization: `Bearer ${clienteToken}` },
+            method: "POST", headers: { Authorization: `Bearer ${token}` },
             body: JSON.stringify({ items: [...carritoItems.values()].map(({ producto_id, cantidad, talla }) => ({ producto_id, cantidad, talla })), direccion_entrega: direccion, idempotency_key: `ws-${crypto.randomUUID()}` })
         });
         const pedido = await pedidoResponse.json();
         if (!pedidoResponse.ok) throw new Error(pedido.detail || "No se pudo crear el pedido");
-        const pagoResponse = await solicitarApi(`/pagos/pedidos/${pedido.id}`, { method: "POST", headers: { Authorization: `Bearer ${clienteToken}`, "Idempotency-Key": `pay-${crypto.randomUUID()}` } });
+        const pagoResponse = await solicitarApi(`/pagos/pedidos/${pedido.id}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": `pay-${crypto.randomUUID()}` } });
         const pago = await pagoResponse.json();
         if (!pagoResponse.ok) throw new Error(pago.detail || "Pedido creado; no se pudo iniciar el pago.");
         carritoItems.clear();
         actualizarCarrito();
-        estadoPedido.textContent = `Pedido ${pedido.id} creado por $${Number(pedido.total).toLocaleString("es-CL")}. Pago sandbox ${pago.estado}; pendiente de confirmación del proveedor.`;
-    } catch (error) { estadoPedido.textContent = error.message; }
+        if (clienteToken === token) estadoPedido.textContent = `Pedido ${pedido.id} creado por $${Number(pedido.total).toLocaleString("es-CL")}. Entrega: ${pedido.direccion_entrega}. Pago sandbox ${pago.estado}; pendiente de confirmación del proveedor.`;
+    } catch (error) {
+        if (clienteToken === token) estadoPedido.textContent = error.message;
+    } finally {
+        boton.disabled = false;
+    }
 });
 
 document.getElementById("boton-historial")?.addEventListener("click", async () => {
     const lista = document.getElementById("lista-pedidos");
     const token = clienteToken;
-    if (!token) { document.getElementById("estado-pedido").textContent = "Inicia sesión para consultar tu historial."; return; }
+    if (!token) { estadoHistorial.textContent = "Inicia sesión para consultar tu historial."; return; }
+    estadoHistorial.textContent = "";
     try {
         const response = await fetch(`${gatewayBase}/graphql`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ query: "query { misPedidos { id estado total creado_en } }" }) });
         const result = await response.json();
@@ -878,7 +949,7 @@ document.getElementById("boton-historial")?.addEventListener("click", async () =
             return li;
         }));
     } catch (error) {
-        if (clienteToken === token) document.getElementById("estado-pedido").textContent = error.message;
+        if (clienteToken === token) estadoHistorial.textContent = error.message;
     }
 });
 

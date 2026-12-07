@@ -61,6 +61,7 @@ async function main() {
   }
 
   async function login() {
+    await page.getByRole('link', { name: 'Mi cuenta', exact: true }).click();
     await page.locator('#cuenta-email').fill(email);
     await page.locator('#cuenta-password').fill(password);
     const received = await clickAndRead('#boton-login', '/api/auth/login');
@@ -85,8 +86,12 @@ async function main() {
       return { http: 200, producto: product.nombre, productoId: product.id, precio: product.precio, stock: product.stock };
     });
     await check('P02', 'La interfaz pide iniciar sesión antes de comprar y registra una cuenta ficticia.', async () => {
+      assert.equal(await page.locator('#cuenta').isVisible(), false);
+      assert.equal(await page.locator('#compra').isVisible(), false);
+      await page.getByRole('link', { name: 'Carrito', exact: true }).click();
       await page.locator('#boton-finalizar-pedido').click();
       await page.locator('#estado-pedido').filter({ hasText: 'Inicia sesión para crear el pedido' }).waitFor();
+      await page.getByRole('link', { name: 'Mi cuenta', exact: true }).click();
       await page.locator('#cuenta-nombre').fill('Cliente de prueba');
       await page.locator('#cuenta-email').fill(email);
       await page.locator('#cuenta-password').fill(password);
@@ -96,10 +101,18 @@ async function main() {
       await login();
       return { registro: 201, inicioSesion: 200, bloqueoEnPantalla: true };
     });
-    await check('P03', 'La compra desde la tienda crea el pedido, inicia el pago y reserva una unidad.', async () => {
+    await check('P03', 'La compra exige el número de domicilio, guarda la dirección, inicia el pago y reserva una unidad.', async () => {
+      await page.locator('.menu').getByRole('link', { name: 'Productos' }).click();
       const card = page.locator('.producto').filter({ hasText: product.nombre });
       await card.getByRole('button', { name: 'Agregar al carrito' }).click();
-      await page.locator('#direccion-entrega').fill('Dirección ficticia 123');
+      await page.getByRole('link', { name: 'Carrito', exact: true }).click();
+      await page.locator('#correo-seguimiento').filter({ hasText: email }).waitFor();
+      await page.locator('#direccion-entrega').fill('Calle Ficticia');
+      await page.locator('#boton-finalizar-pedido').click();
+      await page.locator('#estado-pedido').filter({ hasText: 'Ingresa el número de casa o edificio' }).waitFor();
+      assert.equal(await page.locator('#numero-domicilio:focus').count(), 1);
+      await page.locator('#numero-domicilio').fill('123-B');
+      if (mobile) await page.locator('#departamento-entrega').fill('402');
       const [orderResponse, paymentResponse] = await Promise.all([
         response('POST', '/api/pedidos'),
         page.waitForResponse(r => new URL(r.url()).pathname.startsWith('/api/pagos/pedidos/')
@@ -108,6 +121,7 @@ async function main() {
       ]);
       assert.equal(orderResponse.status(), 201);
       order = await orderResponse.json();
+      assert.equal(order.direccion_entrega, mobile ? 'Calle Ficticia 123-B, depto. 402' : 'Calle Ficticia 123-B');
       assert.equal(paymentResponse.status(), 201);
       payment = await paymentResponse.json();
       assert.equal(payment.pedido_id, order.id);
@@ -125,7 +139,7 @@ async function main() {
         assert.ok(stdout.split('\n').some(line => line.includes(tag) && line.includes(`request_id=${requestId}`)));
       }
       await page.screenshot({ path: `${folder}/P03-compra.png` });
-      return { pedido: order.id, solicitud: requestId, total: order.total, stockFinal: product.stock - 1, pedidoHttp: 201, pagoHttp: 201 };
+      return { pedido: order.id, solicitud: requestId, total: order.total, stockFinal: product.stock - 1, pedidoHttp: 201, pagoHttp: 201, direccionEntrega: order.direccion_entrega };
     });
     await check('P04', 'El webhook sandbox confirma el pedido y el historial lo recupera tras iniciar una nueva sesión.', async () => {
       const secret = (await readFile('.secrets/payment_webhook_secret', 'utf8')).trim();
@@ -173,7 +187,7 @@ async function main() {
       await page.locator('#boton-logout').click();
       assert.equal(await page.locator('#lista-pedidos li').count(), 0, 'El cierre de sesión debe vaciar el historial');
       await page.locator('#boton-historial').click();
-      await page.locator('#estado-pedido').filter({ hasText: 'Inicia sesión para consultar tu historial' }).waitFor();
+      await page.locator('#estado-historial').filter({ hasText: 'Inicia sesión para consultar tu historial' }).waitFor();
       const denied = await context.request.get('/api/pedidos/mios');
       assert.equal(denied.status(), 401);
       return { bloqueoEnPantalla: true, filasVisibles: 0, http: 401 };
