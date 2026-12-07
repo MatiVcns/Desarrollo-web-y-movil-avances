@@ -1,13 +1,10 @@
-# Pendientes de la Evaluación 3
+# Pendientes de Evaluación 3
 
-La suite del backend y el recorrido HTTP sirven como apoyo al expediente. La Evaluación 3 exige conectar acciones de una interfaz responsiva con solicitudes, decisiones, estado persistido y resultados visibles, sobre una versión identificable.
+[El expediente de integración](EVALUACION_3_INTEGRACION_Y_EVIDENCIAS.md) reúne el protocolo, los resultados, la matriz y el índice de artefactos. Los seis casos críticos se ejecutaron en escritorio y en móvil emulado, desde instancias independientes con MongoDB. También quedó verificado el efecto de cerrar sesión y la recuperación del resumen tras una caída real de Inventory.
 
-1. Inventariar todos los flujos con requisito, rol, pantalla, servicios, riesgo y contrato. Priorizar al menos catálogo, compra y consulta protegida de pedidos. Registrar la decisión previa sobre analítica/gRPC o actualizarla con evidencia.
-2. Auditar la integración del frontend de catálogo, autenticación, compra e historial. Verificar en navegador el botón existente «Resumen agregado» y comprobar que la misma pantalla comunica el error de Inventory y conserva los permisos. La regresión de GraphQL ya cubre el contrato con un doble HTTP.
-3. Preparar criterios de éxito, rechazo y límite/recuperación antes de ejecutar. Incluir expiración, roles, pedido ajeno, límite GraphQL, doble reintento, indisponibilidad controlada, recarga y consistencia de estado.
-4. Ejecutar los recorridos críticos al menos dos veces desde un estado controlado, cubriendo escritorio y móvil. Registrar hora con zona, SHA, ejecutor, navegador, viewport, IDs y estado inicial. Vincular pantalla, HTTP depurado, traza y lectura independiente de datos.
-5. Conservar el registro original de fallos, abrir incidencias, justificar causas y volver a probar la corrección y sus regresiones en condiciones comparables.
-6. Elaborar informe, contratos, matriz de trazabilidad, índice de evidencias, protocolo reproducible, bitácora de incrementos y contribuciones. Calcular cobertura de diseño, ejecución, aprobación y logro demostrado con los denominadores de la pauta.
-7. Preparar la defensa de dos integrantes para ejecutar un caso crítico y un fallo controlado, y reconstruir la evidencia de una conclusión.
+Antes de entregar:
 
-Cadena sugerida para empezar: requisito R01 → flujo F01 → criterio CA01 → prueba P01 → ejecución RUN01 → evidencia E01 → conclusión, con límites y seguimiento.
+- Completar el inventario y la cobertura de operaciones secundarias, con pruebas de roles, sesión expirada y cuentas distintas desde el frontend si forman parte de los criterios declarados.
+- Registrar la decisión sobre la aplicabilidad de analítica y gRPC. Confirmar qué versión se presentará y conservar los dos ZIP de evidencias.
+- Confirmar los nombres, la sección y los aportes concretos de ambos integrantes. Relacionar cada aporte con cambios, revisiones o ejecuciones.
+- Preparar la defensa. Ensayar una compra o consulta de historial, la falla controlada de Inventory y la reconstrucción de P03 desde la captura hasta la escritura.
