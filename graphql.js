@@ -45,6 +45,9 @@ async function api(path, { token, method = 'GET', body, service = 'inventory' } 
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
+    if (response.status >= 500) {
+      throw new ApolloError('Servicio backend temporalmente no disponible', 'UPSTREAM_UNAVAILABLE');
+    }
     const code = response.status === 401 ? 'UNAUTHENTICATED' : response.status === 403 ? 'FORBIDDEN' : 'UPSTREAM_ERROR';
     throw new ApolloError(payload.detail || 'Solicitud no aceptada', code, { httpStatus: response.status });
   }
@@ -66,8 +69,9 @@ const resolvers = {
       if (!ctx.authorization) throw new ApolloError('Autenticación requerida', 'UNAUTHENTICATED');
       const pedido = await api(`/pedidos/${encodeURIComponent(id)}`, { token: ctx.authorization, service: 'orders' });
       const ids = [...new Set(pedido.items.map(item => item.producto_id))];
-      let productos = [];
-      try { productos = await api(`/productos?ids=${encodeURIComponent(ids.join(','))}&limit=30`, { service: 'inventory' }); } catch (_) {}
+      const productos = ids.length
+        ? await api(`/productos?ids=${encodeURIComponent(ids.join(','))}&limit=30`, { service: 'inventory' })
+        : [];
       const disponibles = new Map(productos.map(producto => [producto.id, producto]));
       const lineas = pedido.items.map(item => {
         const producto = disponibles.get(item.producto_id);

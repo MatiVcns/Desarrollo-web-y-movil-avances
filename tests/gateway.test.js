@@ -27,6 +27,7 @@ test('GraphQL compone orders e inventory y propaga autorización', async t => {
   const gqlPort = await freePort();
   const gatewayPort = await freePort();
   let upstreamCalls = 0;
+  let inventoryUnavailable = false;
   const upstream = http.createServer((req, res) => {
     upstreamCalls++;
     res.setHeader('Content-Type', 'application/json');
@@ -34,6 +35,11 @@ test('GraphQL compone orders e inventory y propaga autorización', async t => {
       assert.equal(req.headers.authorization, 'Bearer demo-token');
       res.end(JSON.stringify({ id: 'pedido-1', estado: 'pagado', total: 20000, direccion_entrega: 'Santiago', items: [{ producto_id: 'prod-1', nombre: 'Polera X', precio_unitario: 10000, cantidad: 2, talla: 'M', subtotal: 20000 }] }));
     } else if (req.url.startsWith('/productos?')) {
+      if (inventoryUnavailable) {
+        res.statusCode = 503;
+        res.end(JSON.stringify({ detail: 'Inventario no disponible' }));
+        return;
+      }
       res.end(JSON.stringify([{ id: 'prod-1', nombre: 'Polera X', precio: 12000, activo: true, stock: 4, categoria: 'poleras', talla: 'M', color: 'Negro', tags: [] }]));
     } else {
       res.statusCode = 404; res.end(JSON.stringify({ detail: 'No encontrado' }));
@@ -74,6 +80,20 @@ test('GraphQL compone orders e inventory y propaga autorización', async t => {
   });
   const deniedResult = await denied.json();
   assert.equal(deniedResult.errors[0].extensions.code, 'UNAUTHENTICATED');
+  await t.test('El resumen informa un fallo de inventario en vez de mostrar falta de stock', async () => {
+    inventoryUnavailable = true;
+    try {
+      const unavailable = await fetch(`http://127.0.0.1:${gatewayPort}/graphql`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer demo-token' },
+        body: JSON.stringify({ query, variables: { id: 'pedido-1' } })
+      });
+      const result = await unavailable.json();
+      assert.equal(result.data, null);
+      assert.equal(result.errors[0].extensions.code, 'UPSTREAM_UNAVAILABLE');
+    } finally {
+      inventoryUnavailable = false;
+    }
+  });
   await t.test('GraphQL acepta el catálogo habitual y rechaza consultas de costo excesivo', async () => {
     function request(body) {
       return fetch(`http://127.0.0.1:${gatewayPort}/graphql`, {
