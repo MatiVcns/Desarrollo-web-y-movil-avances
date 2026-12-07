@@ -313,22 +313,35 @@ async def release_inventory(database, items: list[dict]):
                            body={"items": items}, secret_name="ORDERS_INVENTORY_TOKEN")
 
 
+class InternalInventoryItem(BaseModel):
+    producto_id: str
+    cantidad: int = Field(ge=1, le=20, strict=True)
+    talla: str = Field(default="", max_length=20)
+
+    @field_validator("producto_id")
+    @classmethod
+    def validar_producto_id(cls, value):
+        if not ObjectId.is_valid(value):
+            raise ValueError("Producto inválido")
+        return value
+
+
 class InternalItems(BaseModel):
-    items: list[dict] = Field(min_length=1, max_length=30)
+    items: list[InternalInventoryItem] = Field(min_length=1, max_length=30)
 
 
 @app.post("/internal/inventory/reserve", tags=["internal"])
 async def internal_reserve_inventory(payload: InternalItems, database=Depends(require_db),
                                      x_service_token: str | None = Header(None, alias="X-Service-Token")):
     require_internal_token(x_service_token, "ORDERS_INVENTORY_TOKEN")
-    return await reserve_inventory_in_db(database, payload.items)
+    return await reserve_inventory_in_db(database, [item.model_dump() for item in payload.items])
 
 
 @app.post("/internal/inventory/release", tags=["internal"])
 async def internal_release_inventory(payload: InternalItems, database=Depends(require_db),
                                      x_service_token: str | None = Header(None, alias="X-Service-Token")):
     require_internal_token(x_service_token, "ORDERS_INVENTORY_TOKEN")
-    await release_inventory_in_db(database, payload.items)
+    await release_inventory_in_db(database, [item.model_dump() for item in payload.items])
     return {"status": "released"}
 
 
@@ -530,6 +543,8 @@ async def iniciar_pago(pedido_id: str, idempotency_key: str = Header(..., alias=
         raise HTTPException(409, "El pedido no está disponible para pago")
     pago = await database.pagos.find_one({"idempotency_key": idempotency_key, "cliente_id": str(user["_id"])})
     if pago:
+        if pago["pedido_id"] != pedido_id:
+            raise HTTPException(409, "Clave de idempotencia asociada a otro pedido")
         return {"id": str(pago["_id"]), "pedido_id": pedido_id, "estado": pago["estado"], "monto": pago["monto"], "proveedor": "sandbox"}
     documento = {"pedido_id": pedido_id, "cliente_id": str(user["_id"]), "monto": pedido["total"],
                  "estado": "pendiente", "proveedor": "sandbox", "idempotency_key": idempotency_key, "creado_en": now()}
@@ -537,6 +552,8 @@ async def iniciar_pago(pedido_id: str, idempotency_key: str = Header(..., alias=
         result = await database.pagos.insert_one(documento)
     except DuplicateKeyError:
         pago = await database.pagos.find_one({"idempotency_key": idempotency_key, "cliente_id": str(user["_id"])})
+        if pago["pedido_id"] != pedido_id:
+            raise HTTPException(409, "Clave de idempotencia asociada a otro pedido")
         return {"id": str(pago["_id"]), "pedido_id": pedido_id, "estado": pago["estado"], "monto": pago["monto"], "proveedor": "sandbox"}
     return {"id": str(result.inserted_id), "pedido_id": pedido_id, "estado": "pendiente", "monto": pedido["total"], "proveedor": "sandbox", "mensaje": "Pago de prueba iniciado; confirmar mediante webhook de sandbox"}
 
