@@ -107,3 +107,37 @@ def test_order_reserves_stock_payment_is_idempotent_and_owned(client):
     assert client.post("/pagos/webhook/sandbox", headers=webhook_headers, json=event).json()["status"] == "processed"
     assert client.post("/pagos/webhook/sandbox", headers=webhook_headers, json=event).json()["status"] == "duplicate_ignored"
     assert client.get(f"/pedidos/{order.json()['id']}", headers=headers).json()["estado"] == "pagado"
+
+
+@pytest.mark.parametrize("cantidad", [-1, 0, 21, 1.5, "2", True])
+@pytest.mark.parametrize("operacion", ["reserve", "release"])
+def test_internal_inventory_rejects_invalid_quantity(client, monkeypatch, cantidad, operacion):
+    monkeypatch.setenv("ORDERS_INVENTORY_TOKEN", "test-internal-token")
+    oid = main.ObjectId()
+    asyncio.run(main.DB.productos.insert_one({"_id": oid, "stock": 5, "activo": True, "precio": 10000, "nombre": "Test"}))
+    response = client.post(f"/internal/inventory/{operacion}",
+        headers={"X-Service-Token": "test-internal-token"},
+        json={"items": [{"producto_id": str(oid), "cantidad": cantidad}]})
+    assert response.status_code == 422
+    assert asyncio.run(main.DB.productos.find_one({"_id": oid}))["stock"] == 5
+
+
+def test_payment_key_cannot_be_reused_for_another_order(client):
+    headers = {"Authorization": f"Bearer {token_for('buyer@example.com')}"}
+    user = asyncio.run(main.DB.clientes.find_one({"email": "buyer@example.com"}))
+    orders = []
+    for total in (10000, 20000):
+        result = asyncio.run(main.DB.pedidos.insert_one({
+            "cliente_id": str(user["_id"]), "estado": "pendiente_pago",
+            "total": total, "items": [], "direccion_entrega": "Direccion ficticia",
+            "creado_en": main.now()
+        }))
+        orders.append(str(result.inserted_id))
+    headers["Idempotency-Key"] = "payment-test-key"
+    first = client.post(f"/pagos/pedidos/{orders[0]}", headers=headers)
+    assert first.status_code == 201
+    replay = client.post(f"/pagos/pedidos/{orders[0]}", headers=headers)
+    assert replay.status_code == 201
+    assert replay.json()["id"] == first.json()["id"]
+    assert client.post(f"/pagos/pedidos/{orders[1]}", headers=headers).status_code == 409
+    assert asyncio.run(main.DB.pagos.count_documents({})) == 1
