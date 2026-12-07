@@ -1,0 +1,58 @@
+name: Evaluación 3 · integración en navegador
+on:
+  workflow_dispatch:
+  push:
+    branches: [mejora-backend-evaluacion2]
+    paths:
+      - '.github/workflows/evaluacion-3.yml'
+      - 'scripts/validar-evaluacion-3.cjs'
+      - 'frontend/**'
+      - 'api-python/**'
+      - 'server.js'
+      - 'graphql.js'
+      - 'docker-compose.yml'
+      - 'Dockerfile.node'
+      - 'package*.json'
+permissions:
+  contents: read
+jobs:
+  recorridos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [escritorio, movil]
+    env:
+      EVAL3_VIEWPORT: ${{ matrix.viewport }}
+      NODE_PATH: ${{ runner.temp }}/evaluacion-3/node_modules
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar Chromium y Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/evaluacion-3" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/evaluacion-3/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Iniciar entorno y catálogo ficticio
+        run: |
+          python3 scripts/gestionar_secretos.py
+          docker compose up -d --build --wait --wait-timeout 150
+          docker compose exec -T inventory python seed_demo.py
+      - name: Ejecutar catálogo, compra e historial
+        run: node scripts/validar-evaluacion-3.cjs
+      - name: Recoger trazas sin credenciales
+        if: always()
+        run: |
+          mkdir -p evidencia-evaluacion-3
+          docker compose ps -a > evidencia-evaluacion-3/servicios.txt
+          docker compose logs --no-color gateway clients orders inventory | grep -E 'request_id=[0-9a-f-]{36}' > evidencia-evaluacion-3/trazas.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evaluacion-3-${{ matrix.viewport }}
+          path: evidencia-evaluacion-3
+      - name: Limpiar entorno descartable
+        if: always()
+        run: docker compose down --volumes
