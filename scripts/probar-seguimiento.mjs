@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
 
 const base = process.env.WEIRD_STYLE_GATEWAY || 'http://127.0.0.1:4000';
 const suffix = randomUUID();
@@ -89,8 +92,9 @@ if (process.argv.includes('--verify-restart')) {
   assert.ok(graphql.data.getProductos.length);
   assert.ok(graphql.data.misPedidos.some(item => item.id === order.id && item.estado === 'pagado'));
 
-  execFileSync('docker', ['compose', 'stop'], { stdio: 'inherit' });
-  execFileSync('docker', ['compose', 'up', '-d', '--wait', '--wait-timeout', '120'], { stdio: 'inherit' });
+  console.log('Reiniciando Compose y esperando la disponibilidad de Gateway.');
+  await exec('docker', ['compose', 'stop']);
+  await exec('docker', ['compose', 'up', '-d', '--wait', '--wait-timeout', '120']);
   assert.equal((await (await check(detail, 200, { token })).json()).estado, 'pagado');
   assert.equal((await (await check(productPath, 200)).json()).stock, product.stock - 1);
   console.log('Persistencia verificada: pedido pagado y stock después del reinicio.');
