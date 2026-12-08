@@ -1,6 +1,6 @@
 # Diagnóstico del backend
 
-La línea base es `f108a64`, indicada por el equipo como versión presumiblemente evaluada. La nota original comunicada por el equipo fue 6,2. El diagnóstico surge de revisar el código y las pruebas, ya que el equipo no recibió retroalimentación individual.
+La línea base histórica es `f108a64`, identificada por el equipo como versión presumiblemente evaluada. El profesor publicó posteriormente la retroalimentación individual del equipo S2 – XP31, con 86,75/100 y nota 6,2. La [matriz oficial](MATRIZ_MEJORAS_BACKEND.md) prioriza C4, C5, C7.1, C8 y C9. Los hallazgos siguientes documentan la revisión preliminar.
 
 | Prioridad | Hallazgo | Impacto |
 |---|---|---|

@@ -42,6 +42,8 @@ docker compose stop
 
 El script genera `evidencia-recuperacion/resultados.json`. Reinicia el proyecto como parte de la prueba y conserva los volúmenes. Para usar los comandos junto a otra instancia, asegúrate de que los puertos 4443 y 4000 no correspondan a los servicios que vas a probar por error. El perfil TLS usa certificados y controles de desarrollo. Para una instalación accesible desde Internet se requieren certificados y operación de claves acordes al entorno.
 
+Consulta la [matriz actualizada con la retroalimentación oficial](docs/MATRIZ_MEJORAS_BACKEND.md) y la [ejecución de referencia](https://github.com/MatiVcns/Desarrollo-web-y-movil-avances/actions/runs/47959259749).
+
 La capa TLS protege las llamadas HTTP entre el navegador, el Gateway, GraphQL y los cuatro servicios Python. MongoDB permanece en TCP privado sin puerto publicado. La conexión de MongoDB queda fuera del TLS de este perfil.
 
 ### Administrador local de secretos

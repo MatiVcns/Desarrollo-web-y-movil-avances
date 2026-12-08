@@ -2,11 +2,13 @@
 
 | Tiempo | Participación | Evidencia en pantalla y explicación |
 |---|---|---|
-| 00:00–01:30 | Integrante 1 | Presentar nombres, sección, tienda, nota 6,2 y línea base presunta. Explicar por qué se priorizan stock y pagos. |
-| 01:30–05:00 | Integrante 2 | Mostrar diff, validación estricta, comprobación del pedido vinculado al pago, cabecera de correlación y workflow. Señalar qué se verifica en cada suite. |
-| 05:00–08:00 | Integrante 1 | Mostrar `docker compose ps`, registro y creación a través del Gateway. Seguir el mismo ID de petición por Clients, Orders e Inventory. Mostrar pedido y cambio de stock. |
-| 08:00–10:00 | Integrante 2 | Mostrar cancelación y restitución, reintento y conflicto de pago, confirmación sandbox y lectura del pedido después del reinicio. Usar el resultado de una ejecución verificada si el reinicio excede el tiempo. |
-| 10:00–12:00 | Ambos | Mostrar resultados reales de pytest y Actions. Explicar 422 sin efectos, 409 entre pedidos y el error visible de GraphQL cuando falla Inventory. Explicar el alcance de los dobles. |
-| 12:00–13:00 | Ambos | Comparar con la línea base, resumir pendientes y distinguir el sandbox de una integración con proveedor externo. |
+| 00:00–01:30 | Integrante 1 | Presentar WEIRD STYLE, S2 – XP31, 86,75/100 y nota 6,2. Mostrar las cinco observaciones de la retroalimentación oficial. |
+| 01:30–04:00 | Integrante 2 | Mostrar `docker-compose.tls.yml` y C4/C5 en `resultados.json`. Explicar HTTPS, confianza en la CA, puerto 4443 en loopback y montajes específicos. Mostrar los dos HTTP 401 y el rechazo 404 de la ruta privada en Gateway. |
+| 04:00–07:00 | Integrante 1 | Comparar el ensayo de una unidad antes y después de la corrección. Mostrar ocho HTTP 201 con un ID, y la prueba independiente de tres compras, siete rechazos y stock 0. Abrir el bloqueo por clave en `api-python/main.py`. |
+| 07:00–09:00 | Integrante 2 | Mostrar los ocho reintentos de pago, la confirmación sandbox y el reinicio con cliente, pedido y pago persistidos. Usar el artefacto si el reinicio excede el tiempo. |
+| 09:00–12:00 | Ambos | Mostrar la tabla C7.1. Explicar latencia p50/p95/p99, caudal, errores y dos muestras de CPU/RAM. Fundamentar la decisión de conservar REST y GraphQL con el alcance medido. |
+| 12:00–13:00 | Ambos | Mostrar la matriz y resumir los límites. La CA es de prueba, MongoDB usa TCP privado y se validó una instancia de Orders. |
 
 Ensayar con datos ficticios y preparar la demo con stock disponible. Registrar en la matriz el minuto real de cada evidencia después de grabar. Evitar pestañas o paneles que muestren credenciales.
+
+Abrir antes de grabar la [matriz oficial](MATRIZ_MEJORAS_BACKEND.md), el [ADR](solemne2-arquitectura.md#9-adr-analítica-y-grpc) y el [run con Docker](https://github.com/MatiVcns/Desarrollo-web-y-movil-avances/actions/runs/47959259749). Para probar localmente con Docker, usar el bloque HTTPS de `README.md`. Si el PC carece de Docker, presentar los resultados del runner, indicando su entorno.

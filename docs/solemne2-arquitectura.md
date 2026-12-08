@@ -247,12 +247,41 @@ El costo reserva 1.000 unidades por campo raíz y pondera las selecciones según
 
 ## 9. ADR: analítica y gRPC
 
-**ADR-001 — No desplegar gRPC ni almacén analítico para la Solemne 2 actual.**
+**ADR-001 — Mantener REST y GraphQL en la recuperación.**
 
-- Contexto: storefront académico con catálogo pequeño y compras unitarias; flujos de checkout requieren respuesta inmediata y agregados pequeños. No hay flujo continuo, procesamiento intensivo ni un volumen medido que justifique streaming o almacenamiento analítico.
-- Alternativas: REST entre dominios con GraphQL de lectura; gRPC unary; gRPC streaming + servicio analítico y pipeline.
-- Decisión: mantener REST síncrono y GraphQL para composición de lectura. La agregación de pedido combina dos sistemas y es baja en volumen. No guardar datos personales en un almacén analítico.
-- Consecuencias: menos operación y despliegue; no se atribuye una mejora de rendimiento a gRPC. Se ejecutó una prueba de carga ligera local con `scripts/load_smoke.py` sobre `GET /api/productos`, con 100 solicitudes y 10 trabajadores concurrentes: 100 exitosas, 0 errores, duración de 0,254 s, throughput observado de 393,56 solicitudes/s y latencia p95 de 142,2 ms. Es una medición de humo local, no una estimación de capacidad en producción. La captura no registró consumo de CPU ni memoria; esos valores quedan pendientes. Si aparecen necesidades de streaming, procesamiento intensivo o mayor volumen, se revisará el ADR.
+Contexto: el flujo académico requiere lecturas del catálogo, operaciones de compra independientes y una agregación de pedidos. No se identificó un consumidor de streaming ni un pipeline analítico que requiera gRPC.
+
+Alternativas: mantener REST entre dominios con GraphQL de lectura, usar gRPC unary entre servicios, o incorporar streaming y un almacén analítico. Los resultados a continuación caracterizan el stack HTTP vigente. No se ejecutó un prototipo gRPC para comparar protocolos.
+
+### Caracterización del 7 de diciembre de 2026 (hora de Chile)
+
+Versión `985a5e52a8230abe6d1388adb9fc278bb4ba129f`. Runner Ubuntu 24.04 x86_64, 4 vCPU, 15.701 MiB RAM, Docker 28.0.4, Compose 2.38.2 y Python 3.12.3. El cliente se ejecutó en el mismo runner. Usó una CA de prueba y 25 lecturas de calentamiento, seguidas por tres rondas secuenciales de `GET /api/productos`, con catálogo sembrado y TLS hasta Inventory. Cada llamada usa una conexión del cliente de prueba. Se leyó la respuesta completa. El perfil de medición elevó el limitador a 10.000 solicitudes por minuto. El valor predeterminado sigue siendo 120.
+
+| Trabajadores | Solicitudes | Duración (s) | RPS | Media (ms) | p50 (ms) | p95 (ms) | p99 (ms) | Error |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 200 | 0.918 | 217.81 | 4.58 | 4.2 | 6.52 | 10.86 | 0% |
+| 10 | 500 | 1.195 | 418.51 | 23.64 | 22.4 | 34.89 | 42.14 | 0% |
+| 25 | 700 | 1.377 | 508.21 | 47.79 | 46.35 | 64.85 | 84.71 | 0% |
+
+El caudal es solicitudes divididas por el tiempo de la ronda. Los percentiles se calcularon por rango más próximo sobre las latencias individuales. El porcentaje de error incluye cualquier respuesta distinta de HTTP 200 y los fallos de transporte. Hubo 1.400 respuestas HTTP 200.
+
+| Contenedor | CPU máxima observada | RAM máxima observada |
+|---|---:|---:|
+| clients | 0.15% | 48.37 MiB |
+| gateway | 109.65% | 75.50 MiB |
+| graphql | 14.10% | 27.95 MiB |
+| inventory | 73.11% | 53.71 MiB |
+| mongodb | 19.93% | 176.80 MiB |
+| orders | 0.16% | 48.50 MiB |
+| payments | 8.25% | 48.44 MiB |
+
+Se tomaron dos muestras de `docker stats --no-stream` durante el calentamiento y la carga. Los valores son máximos entre las muestras, no máximos continuos ni promedios por fase. Docker puede informar más de 100% cuando el contenedor consume más de un núcleo. Una ronda dura pocos segundos. El catálogo y el cliente están en el mismo runner, aplicado a lecturas, con datos ficticios y sin carga externa. No se infiere capacidad de producción, rendimiento sostenido ni una ventaja causal de TLS o gRPC.
+
+### Decisión
+
+Con 25 trabajadores el catálogo sostuvo 508,21 solicitudes/s en esta ronda, a cambio de aumentar el p95 hasta 64,85 ms. Gateway e Inventory fueron los procesos con mayor CPU observada. Para el alcance medido, se mantiene REST y GraphQL y se evita incorporar un protocolo sin un consumidor que lo requiera. Ante demanda sostenida, streaming o límites no aceptables de latencia, repetir con conexiones reutilizadas, carga mixta y un runner representativo. Si se considera gRPC, hacer una comparación A/B del mismo contrato, volumen y condiciones. La caracterización local anterior queda como antecedente histórico y usa otro entorno.
+
+[Resultados crudos y entorno](https://github.com/MatiVcns/Desarrollo-web-y-movil-avances/actions/runs/47959259749/artifacts/16123091123) · [Ejecución oficial](https://github.com/MatiVcns/Desarrollo-web-y-movil-avances/actions/runs/47959259749).
 
 ## 10. Pruebas y ejecución
 
