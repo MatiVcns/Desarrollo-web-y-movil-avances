@@ -6,9 +6,11 @@ on:
     paths:
       - '.github/workflows/retroalimentacion-oficial.yml'
       - 'scripts/validar-retroalimentacion.py'
+      - 'scripts/generar-tls.sh'
       - 'docker-compose*.yml'
       - '.dockerignore'
       - 'server.js'
+      - 'graphql.js'
       - 'frontend/**'
       - 'api-python/**'
 permissions:
@@ -25,12 +27,8 @@ jobs:
       - name: Preparar TLS local y secretos descartables
         run: |
           python3 scripts/gestionar_secretos.py
-          mkdir -p .tls evidencia-recuperacion
-          chmod 700 .tls
-          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 \
-            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
-            -keyout .tls/gateway.key -out .tls/gateway.crt 2>/dev/null
-          chmod 600 .tls/gateway.key
+          mkdir -p evidencia-recuperacion
+          sh scripts/generar-tls.sh
           {
             docker version --format '{{.Server.Version}}'
             docker compose version

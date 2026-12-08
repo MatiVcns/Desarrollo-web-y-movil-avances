@@ -15,6 +15,35 @@ docker compose exec inventory python seed_demo.py
 
 Abre el frontend en `http://127.0.0.1:4000/`. El API Gateway sirve la tienda desde el mismo puerto. Para probar y grabar el recorrido de creación de un pedido, consulta [Video de seguimiento](docs/video-seguimiento.md). Los servicios privados, GraphQL y MongoDB usan la red de Compose. Para detenerlos y conservar los datos: `docker compose stop`.
 
+## HTTPS y evidencias de recuperación
+
+Usar Docker Compose v2.24.4 o posterior, Python 3, OpenSSL y un entorno de prueba dedicado. Los comandos siguientes usan Bash desde la raíz del repositorio. La capa TLS publica solo el Gateway y lo limita a la interfaz local. Los pedidos y las cuentas creados son de prueba.
+
+```sh
+python3 scripts/gestionar_secretos.py
+sh scripts/generar-tls.sh
+export COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
+export COMPOSE_PROJECT_NAME=weirdstyle-recuperacion
+docker compose up -d --build --wait --wait-timeout 150
+docker compose exec -T inventory python seed_demo.py
+curl --cacert .tls/ca.crt https://127.0.0.1:4443/health
+```
+
+Para abrir `https://127.0.0.1:4443/` en el navegador de pruebas, importa únicamente `.tls/ca.crt` como autoridad local de ese navegador. Conserva la validación del certificado. El directorio `.tls/` y las credenciales de aplicación quedan fuera de Git y del contexto Docker. La clave de la CA queda en el host. Cada servicio TLS monta su propio certificado, su propia clave y la CA pública de pruebas.
+
+Para repetir la caracterización y las comprobaciones C4/C5/C7.1/C8/C9, usa una instancia descartable nueva. El límite de 10.000 peticiones por minuto se aplica solo a esta configuración de prueba, para medir el recorrido sin saturar artificialmente el limitador. El valor normal sigue siendo 120.
+
+```sh
+export RECUPERACION_RATE_LIMIT=10000
+docker compose up -d --wait --wait-timeout 150
+python3 scripts/validar-retroalimentacion.py
+docker compose stop
+```
+
+El script genera `evidencia-recuperacion/resultados.json`. Reinicia el proyecto como parte de la prueba y conserva los volúmenes. Para usar los comandos junto a otra instancia, asegúrate de que los puertos 4443 y 4000 no correspondan a los servicios que vas a probar por error. El perfil TLS usa certificados y controles de desarrollo. Para una instalación accesible desde Internet se requieren certificados y operación de claves acordes al entorno.
+
+La capa TLS protege las llamadas HTTP entre el navegador, el Gateway, GraphQL y los cuatro servicios Python. MongoDB permanece en TCP privado sin puerto publicado. La conexión de MongoDB queda fuera del TLS de este perfil.
+
 ### Administrador local de secretos
 
 El operador genera las cinco credenciales con `scripts/gestionar_secretos.py`. El script conserva los archivos válidos existentes y no imprime valores. La carpeta `.secrets/` queda fuera de Git y del contexto de construcción. Guárdala bajo una cuenta con acceso exclusivo a la carpeta del proyecto. En sistemas POSIX, los archivos nuevos reciben permisos restrictivos.

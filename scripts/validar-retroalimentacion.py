@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 COMPOSE = ["docker", "compose", "-f", "docker-compose.yml", "-f", "docker-compose.tls.yml"]
 BASE = "https://127.0.0.1:4443"
-TLS = ssl.create_default_context(cafile=".tls/gateway.crt")
+TLS = ssl.create_default_context(cafile=".tls/ca.crt")
 EVIDENCE = ROOT / "evidencia-recuperacion"
 EVIDENCE.mkdir(exist_ok=True)
 RESULT = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
@@ -75,19 +75,26 @@ def check_transport():
         # urllib puede recibir el cierre sin respuesta del servidor TLS.
         if isinstance(error, HTTPError) and error.code < 400:
             raise
+    services = ["https://clients:8000/ready", "https://inventory:8000/ready",
+                "https://orders:8000/ready", "https://payments:8000/ready", "https://graphql:4001/health"]
+    code = "Promise.all(JSON.parse(process.argv[1]).map(async u=>[u,(await fetch(u)).status])).then(x=>console.log(JSON.stringify(x))).catch(()=>process.exit(1))"
+    private = dict(json.loads(compose("exec", "-T", "gateway", "node", "-e", code, json.dumps(services))))
+    assert private == dict.fromkeys(services, 200)
     return {"protocolo": version, "https": 200, "sin_ca": "rechazado", "http": "rechazado",
-            "alcance": "navegador/cliente a Gateway"}
+            "servicios_privados_tls": private, "mongodb": "TCP privado sin TLS"}
 
 
 def check_isolation():
     expected = {
-        "gateway": {"gateway_tls_cert", "gateway_tls_key"}, "graphql": set(), "mongodb": set(),
+        "gateway": set(), "graphql": set(), "mongodb": set(),
         "clients": {"jwt_secret"}, "inventory": {"jwt_secret", "orders_inventory_token"},
         "orders": {"jwt_secret", "orders_inventory_token", "orders_payments_token", "payments_orders_token"},
         "payments": {"jwt_secret", "payment_webhook_secret", "orders_payments_token", "payments_orders_token"},
     }
     actual = {}
     for service, desired in expected.items():
+        if service != "mongodb":
+            desired |= {"transport_ca", f"tls_{service}_cert", f"tls_{service}_key"}
         listing = compose("exec", "-T", service, "sh", "-c", "if test -d /run/secrets; then ls -1 /run/secrets; fi")
         assert set(listing.splitlines()) == desired, service
         actual[service] = sorted(desired)
@@ -99,8 +106,8 @@ def check_isolation():
     assert status == 200
     payload = json.dumps({"items": [{"producto_id": catalog[0]["id"], "cantidad": 1}]}).encode().hex()
     code = (
-        "import httpx; h={}; data=bytes.fromhex('" + payload + "'); "
-        "url='http://inventory:8000/internal/inventory/reserve'; "
+        "import httpx; data=bytes.fromhex('" + payload + "'); "
+        "url='https://inventory:8000/internal/inventory/reserve'; "
         "print(httpx.post(url, content=data, headers={'Content-Type':'application/json'}).status_code); "
         "print(httpx.post(url, content=data, headers={'Content-Type':'application/json','X-Service-Token':'credencial-ficticia'}).status_code)"
     )
@@ -141,6 +148,7 @@ def check_purchase():
                        "direccion_entrega": "Calle Ficticia 123", "idempotency_key": key}, token)
     limited = parallel(10, lambda i: order(products[0], f"{tag}-limit-{i}", buyers[i % 2][0]))
     status_codes = [status for status, _ in limited]
+    RESULT["pruebas"]["C8_stock_observado"] = status_codes
     assert status_codes.count(201) == 3 and status_codes.count(409) == 7, status_codes
     token, email = buyers[0]
     replays = parallel(8, lambda _: order(products[1], f"{tag}-unico", token))
@@ -178,7 +186,10 @@ def check_purchase():
     assert request(f"/api/productos/{products[1]}")[1]["stock"] == 0
     assert mongo("bd_weirdstyle_clients", f'db.clientes.countDocuments({{email:{json.dumps(email)}}})') == 1
     assert mongo("bd_weirdstyle_payments", f'db.pagos.countDocuments({{pedido_id:"{order_id}",estado:"approved"}})') == 1
-    return {"cliente": "persistido", "pedido": "pagado", "pago": "approved", "stock": 0}
+    status, replay = pay(0)
+    assert status == 201 and replay["id"] == payment_id and replay["estado"] == "approved"
+    return {"cliente": "persistido", "pedido": "pagado", "pago": "approved", "stock": 0,
+            "reintento_pago_confirmado": "mismo identificador"}
 
 
 def benchmark():

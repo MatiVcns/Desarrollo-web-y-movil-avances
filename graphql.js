@@ -1,4 +1,6 @@
 const express = require('express');
+const { readFileSync } = require('node:fs');
+const https = require('node:https');
 const { ApolloServer, gql, ApolloError } = require('apollo-server-express');
 const { GraphQLError, Kind } = require('graphql');
 
@@ -184,6 +186,13 @@ async function start() {
   server.applyMiddleware({ app, path: '/graphql', cors: false });
   app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'graphql-gateway' }));
   const port = Number(process.env.PORT || 4001);
-  app.listen(port, '0.0.0.0', () => console.log(`GraphQL Gateway privado escuchando en 0.0.0.0:${port}`));
+  const { TLS_CERT_FILE, TLS_KEY_FILE } = process.env;
+  if (Boolean(TLS_CERT_FILE) !== Boolean(TLS_KEY_FILE)) {
+    throw new Error('HTTPS requiere el certificado y la clave de GraphQL');
+  }
+  const listener = TLS_CERT_FILE
+    ? https.createServer({ cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE), minVersion: 'TLSv1.2' }, app)
+    : app;
+  listener.listen(port, '0.0.0.0', () => console.log(`GraphQL Gateway privado escuchando en el puerto ${port}`));
 }
 start().catch(error => { console.error('No se pudo iniciar GraphQL Gateway:', error.message); process.exit(1); });

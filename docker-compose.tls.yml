@@ -1,19 +1,114 @@
 services:
+  clients:
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--ssl-certfile", "/run/secrets/tls_clients_cert", "--ssl-keyfile", "/run/secrets/tls_clients_key"]
+    environment:
+      SSL_CERT_FILE: /run/secrets/transport_ca
+    secrets:
+      - jwt_secret
+      - transport_ca
+      - tls_clients_cert
+      - tls_clients_key
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('https://127.0.0.1:8000/ready', timeout=2)"]
+  inventory:
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--ssl-certfile", "/run/secrets/tls_inventory_cert", "--ssl-keyfile", "/run/secrets/tls_inventory_key"]
+    environment:
+      SSL_CERT_FILE: /run/secrets/transport_ca
+    secrets:
+      - jwt_secret
+      - orders_inventory_token
+      - transport_ca
+      - tls_inventory_cert
+      - tls_inventory_key
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('https://127.0.0.1:8000/ready', timeout=2)"]
+  orders:
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--ssl-certfile", "/run/secrets/tls_orders_cert", "--ssl-keyfile", "/run/secrets/tls_orders_key"]
+    environment:
+      SSL_CERT_FILE: /run/secrets/transport_ca
+      INVENTORY_URL: https://inventory:8000
+      PAYMENTS_URL: https://payments:8000
+    secrets:
+      - jwt_secret
+      - orders_inventory_token
+      - orders_payments_token
+      - payments_orders_token
+      - transport_ca
+      - tls_orders_cert
+      - tls_orders_key
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('https://127.0.0.1:8000/ready', timeout=2)"]
+  payments:
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--ssl-certfile", "/run/secrets/tls_payments_cert", "--ssl-keyfile", "/run/secrets/tls_payments_key"]
+    environment:
+      SSL_CERT_FILE: /run/secrets/transport_ca
+      ORDERS_URL: https://orders:8000
+    secrets:
+      - jwt_secret
+      - payment_webhook_secret
+      - orders_payments_token
+      - payments_orders_token
+      - transport_ca
+      - tls_payments_cert
+      - tls_payments_key
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('https://127.0.0.1:8000/ready', timeout=2)"]
+  graphql:
+    environment:
+      TLS_CERT_FILE: /run/secrets/tls_graphql_cert
+      TLS_KEY_FILE: /run/secrets/tls_graphql_key
+      NODE_EXTRA_CA_CERTS: /run/secrets/transport_ca
+      INVENTORY_URL: https://inventory:8000
+      ORDERS_URL: https://orders:8000
+    secrets:
+      - transport_ca
+      - tls_graphql_cert
+      - tls_graphql_key
+    healthcheck:
+      test: ["CMD","node","-e","fetch('https://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
   gateway:
     environment:
-      TLS_CERT_FILE: /run/secrets/gateway_tls_cert
-      TLS_KEY_FILE: /run/secrets/gateway_tls_key
-      NODE_EXTRA_CA_CERTS: /run/secrets/gateway_tls_cert
+      TLS_CERT_FILE: /run/secrets/tls_gateway_cert
+      TLS_KEY_FILE: /run/secrets/tls_gateway_key
+      NODE_EXTRA_CA_CERTS: /run/secrets/transport_ca
+      CLIENTS_URL: https://clients:8000
+      INVENTORY_URL: https://inventory:8000
+      ORDERS_URL: https://orders:8000
+      PAYMENTS_URL: https://payments:8000
+      GRAPHQL_INTERNAL_URL: https://graphql:4001/graphql
       RATE_LIMIT_PER_MINUTE: ${RECUPERACION_RATE_LIMIT:-120}
     secrets:
-      - gateway_tls_cert
-      - gateway_tls_key
+      - transport_ca
+      - tls_gateway_cert
+      - tls_gateway_key
     ports: !override
       - "127.0.0.1:4443:4000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('https://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD","node","-e","fetch('https://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 secrets:
-  gateway_tls_cert:
+  transport_ca:
+    file: ./.tls/ca.crt
+  tls_clients_cert:
+    file: ./.tls/clients.crt
+  tls_clients_key:
+    file: ./.tls/clients.key
+  tls_inventory_cert:
+    file: ./.tls/inventory.crt
+  tls_inventory_key:
+    file: ./.tls/inventory.key
+  tls_orders_cert:
+    file: ./.tls/orders.crt
+  tls_orders_key:
+    file: ./.tls/orders.key
+  tls_payments_cert:
+    file: ./.tls/payments.crt
+  tls_payments_key:
+    file: ./.tls/payments.key
+  tls_graphql_cert:
+    file: ./.tls/graphql.crt
+  tls_graphql_key:
+    file: ./.tls/graphql.key
+  tls_gateway_cert:
     file: ./.tls/gateway.crt
-  gateway_tls_key:
+  tls_gateway_key:
     file: ./.tls/gateway.key

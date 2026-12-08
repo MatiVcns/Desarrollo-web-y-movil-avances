@@ -6,6 +6,7 @@ conserva una ejecución local sencilla para desarrollo y pruebas.
 from __future__ import annotations
 
 import os
+import asyncio
 import logging
 import re
 import hmac
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Optional
+from weakref import WeakValueDictionary
 
 from bson import ObjectId
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -45,6 +47,7 @@ DB: AsyncIOMotorDatabase | None = None
 mongo_client: AsyncIOMotorClient | None = None
 trace_log = logging.getLogger("uvicorn.error")
 current_request_id = ContextVar("current_request_id", default="")
+order_locks = WeakValueDictionary()
 
 
 def now():
@@ -426,6 +429,14 @@ class PedidoIn(BaseModel):
 async def crear_pedido(datos: PedidoIn, request: Request, user=Depends(cliente_autenticado), database=Depends(require_db)):
     request_id = trace_request_id(request)
     trace_log.info("[orders] request_id=%s jwt=verified decision=allow", request_id)
+    # En el proceso de Orders, un reintento espera el resultado antes de intentar reservar.
+    key = (asyncio.get_running_loop(), str(user["_id"]), datos.idempotency_key)
+    lock = order_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        return await guardar_pedido(datos, user, database, request_id)
+
+
+async def guardar_pedido(datos: PedidoIn, user: dict, database, request_id: str):
     existente = await database.pedidos.find_one({"idempotency_key": datos.idempotency_key, "cliente_id": str(user["_id"])})
     if existente:
         return pedido_publico(existente)
@@ -550,13 +561,13 @@ async def iniciar_pago(pedido_id: str, idempotency_key: str = Header(..., alias=
     pedido = await get_order_for_payment(pedido_id, database)
     if not pedido or pedido.get("cliente_id") != str(user["_id"]):
         raise HTTPException(404, "Pedido no encontrado")
-    if pedido["estado"] != "pendiente_pago":
-        raise HTTPException(409, "El pedido no está disponible para pago")
     pago = await database.pagos.find_one({"idempotency_key": idempotency_key, "cliente_id": str(user["_id"])})
     if pago:
         if pago["pedido_id"] != pedido_id:
             raise HTTPException(409, "Clave de idempotencia asociada a otro pedido")
         return {"id": str(pago["_id"]), "pedido_id": pedido_id, "estado": pago["estado"], "monto": pago["monto"], "proveedor": "sandbox"}
+    if pedido["estado"] != "pendiente_pago":
+        raise HTTPException(409, "El pedido no está disponible para pago")
     documento = {"pedido_id": pedido_id, "cliente_id": str(user["_id"]), "monto": pedido["total"],
                  "estado": "pendiente", "proveedor": "sandbox", "idempotency_key": idempotency_key, "creado_en": now()}
     try:
