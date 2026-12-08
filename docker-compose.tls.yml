@@ -1,0 +1,19 @@
+services:
+  gateway:
+    environment:
+      TLS_CERT_FILE: /run/secrets/gateway_tls_cert
+      TLS_KEY_FILE: /run/secrets/gateway_tls_key
+      NODE_EXTRA_CA_CERTS: /run/secrets/gateway_tls_cert
+      RATE_LIMIT_PER_MINUTE: ${RECUPERACION_RATE_LIMIT:-120}
+    secrets:
+      - gateway_tls_cert
+      - gateway_tls_key
+    ports: !override
+      - "127.0.0.1:4443:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('https://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+secrets:
+  gateway_tls_cert:
+    file: ./.tls/gateway.crt
+  gateway_tls_key:
+    file: ./.tls/gateway.key

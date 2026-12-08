@@ -1,6 +1,8 @@
 // API Gateway público: única entrada del navegador a REST y GraphQL.
 const express = require('express');
 const { randomUUID } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const https = require('node:https');
 const path = require('node:path');
 const app = express();
 app.disable('x-powered-by');
@@ -108,4 +110,11 @@ app.post('/graphql', async (req, res) => {
 app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'api-gateway' }));
 app.use(express.static(path.join(__dirname, 'frontend')));
 const port = Number(process.env.PORT || 4000);
-app.listen(port, '0.0.0.0', () => console.log(`API Gateway escuchando en 0.0.0.0:${port}`));
+const { TLS_CERT_FILE, TLS_KEY_FILE } = process.env;
+if (Boolean(TLS_CERT_FILE) !== Boolean(TLS_KEY_FILE)) {
+  throw new Error('HTTPS requiere el certificado y la clave del Gateway');
+}
+const listener = TLS_CERT_FILE
+  ? https.createServer({ cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE), minVersion: 'TLSv1.2' }, app)
+  : app;
+listener.listen(port, '0.0.0.0', () => console.log(`API Gateway ${TLS_CERT_FILE ? 'HTTPS' : 'HTTP'} escuchando en el puerto ${port}`));

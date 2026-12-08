@@ -19,7 +19,7 @@ let cantidadCarrito = 0;
 let clienteToken = null; // Se mantiene en memoria para no persistir JWT en localStorage.
 const carritoItems = new Map();
 let productoActualId = null;
-const gatewayBase = window.WEIRD_STYLE_GATEWAY ?? (location.port === "4000" ? "" : "http://127.0.0.1:4000");
+const gatewayBase = window.WEIRD_STYLE_GATEWAY ?? (location.protocol === "https:" || location.port === "4000" ? "" : "http://127.0.0.1:4000");
 
 async function solicitarApi(path, options = {}) {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };

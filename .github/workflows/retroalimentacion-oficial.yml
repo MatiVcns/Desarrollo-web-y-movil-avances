@@ -1,0 +1,61 @@
+name: Evidencias de retroalimentación oficial
+on:
+  workflow_dispatch:
+  push:
+    branches: [mejora-backend-evaluacion2]
+    paths:
+      - '.github/workflows/retroalimentacion-oficial.yml'
+      - 'scripts/validar-retroalimentacion.py'
+      - 'docker-compose*.yml'
+      - '.dockerignore'
+      - 'server.js'
+      - 'frontend/**'
+      - 'api-python/**'
+permissions:
+  contents: read
+jobs:
+  evidencia:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.tls.yml
+      RECUPERACION_RATE_LIMIT: 10000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar TLS local y secretos descartables
+        run: |
+          python3 scripts/gestionar_secretos.py
+          mkdir -p .tls evidencia-recuperacion
+          chmod 700 .tls
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 \
+            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout .tls/gateway.key -out .tls/gateway.crt 2>/dev/null
+          chmod 600 .tls/gateway.key
+          {
+            docker version --format '{{.Server.Version}}'
+            docker compose version
+            python3 --version
+            uname -m
+            nproc
+            free -m
+          } > evidencia-recuperacion/entorno.txt
+      - name: Iniciar servicios y MongoDB real
+        run: |
+          docker compose up -d --build --wait --wait-timeout 150
+          docker compose exec -T inventory python seed_demo.py
+      - name: Medir y validar los criterios oficiales
+        run: python3 scripts/validar-retroalimentacion.py
+      - name: Recoger estado y trazas seguras
+        if: always()
+        run: |
+          mkdir -p evidencia-recuperacion
+          docker compose ps -a > evidencia-recuperacion/servicios.txt
+          docker compose logs --no-color gateway clients orders inventory | grep -E 'request_id=[0-9a-f-]{36}' > evidencia-recuperacion/trazas.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidencia-retroalimentacion
+          path: evidencia-recuperacion
+      - name: Detener entorno descartable
+        if: always()
+        run: docker compose down --volumes
